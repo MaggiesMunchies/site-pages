@@ -28,6 +28,7 @@
         --card: #ffffff;
         --line: #ecdcc9;
         --muted: #7a5c44;
+        --error: #a31621;
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -38,6 +39,7 @@
           --card: #2a1a0e;
           --line: #4a3220;
           --muted: #c4a582;
+          --error: #ff9d94;
         }
       }
       * { box-sizing: border-box; }
@@ -290,6 +292,15 @@
       .field textarea { resize: vertical; }
       .field .optional { font-weight: 400; color: var(--muted); }
       .field .field-note { font-size: 0.88rem; color: var(--muted); margin: 0.6rem 0 0; }
+      .required-mark { color: var(--error); }
+      .field input[aria-invalid="true"] { border-color: var(--error); }
+      .contact-error {
+        grid-column: 1 / -1;
+        color: var(--error);
+        font-weight: 600;
+        font-size: 0.98rem;
+        margin: 0 0 1rem;
+      }
 
       .pills { display: flex; flex-wrap: wrap; gap: 0.5rem; }
       .pills .pill {
@@ -618,7 +629,7 @@
             <h2>Start your order</h2>
             <p>Tell us what you need and when. We confirm every order personally before invoicing.</p>
           </div>
-          <form class="order-form" id="order-form">
+          <form class="order-form" id="order-form" novalidate>
             <input type="hidden" name="_captcha" value="false">
             <input type="hidden" name="_template" value="table">
             <input type="hidden" name="_blacklist" value="crypto, viagra, forex, escort, loan offer, seo services, investment">
@@ -715,13 +726,14 @@
               <legend>Your details</legend>
               <div class="form-grid">
                 <div class="field">
-                  <label for="your-name">Your name</label>
-                  <input type="text" id="your-name" name="Name" autocomplete="name" />
+                  <label for="your-name">Your name <span class="required-mark" aria-hidden="true">*</span></label>
+                  <input type="text" id="your-name" name="Name" autocomplete="name" required aria-describedby="contact-error" />
                 </div>
                 <div class="field">
-                  <label for="your-email">Email</label>
-                  <input type="email" id="your-email" name="Email" autocomplete="email" />
+                  <label for="your-email">Email <span class="required-mark" aria-hidden="true">*</span></label>
+                  <input type="email" id="your-email" name="Email" autocomplete="email" required aria-describedby="contact-error" />
                 </div>
+                <p class="contact-error" id="contact-error" role="alert" hidden></p>
                 <div class="field">
                   <label for="your-phone">Phone <span class="optional">(optional)</span></label>
                   <input type="tel" id="your-phone" name="Phone" autocomplete="tel" />
@@ -995,6 +1007,7 @@
         var status = document.getElementById("form-status");
         var nameEl = document.getElementById("your-name");
         var emailEl = document.getElementById("your-email");
+        var contactError = document.getElementById("contact-error");
         var phoneEl = document.getElementById("your-phone");
         var businessEl = document.getElementById("business-name");
         var recipientNameEl = document.getElementById("recipient-name");
@@ -1011,6 +1024,41 @@
             .replace(/^\s+|\s+$/g, "");
         }
 
+        function contactIsValid() {
+          var nameOk = nameEl.value.replace(/^\s+|\s+$/g, "") !== "";
+          var emailValue = emailEl.value.replace(/^\s+|\s+$/g, "");
+          var emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue);
+          return { nameOk: nameOk, emailOk: emailOk, ok: nameOk && emailOk };
+        }
+
+        function showContactError(result) {
+          contactError.textContent = "Please add your name and email so we can reply.";
+          contactError.hidden = false;
+          if (result.nameOk) {
+            nameEl.removeAttribute("aria-invalid");
+          } else {
+            nameEl.setAttribute("aria-invalid", "true");
+          }
+          if (result.emailOk) {
+            emailEl.removeAttribute("aria-invalid");
+          } else {
+            emailEl.setAttribute("aria-invalid", "true");
+          }
+        }
+
+        function clearContactError() {
+          contactError.textContent = "";
+          contactError.hidden = true;
+          nameEl.removeAttribute("aria-invalid");
+          emailEl.removeAttribute("aria-invalid");
+        }
+
+        [nameEl, emailEl].forEach(function (el) {
+          el.addEventListener("input", function () {
+            if (!contactError.hidden && contactIsValid().ok) clearContactError();
+          });
+        });
+
         form.addEventListener("submit", function (e) {
           e.preventDefault();
 
@@ -1020,13 +1068,22 @@
             return;
           }
 
+          var contact = contactIsValid();
+          if (!contact.ok) {
+            showContactError(contact);
+            status.textContent = "";
+            (contact.nameOk ? emailEl : nameEl).focus();
+            return;
+          }
+          clearContactError();
+
           var dozens = parseInt(dozensEl.value, 10);
           if (isNaN(dozens) || dozens < 1) dozens = 1;
           if (dozens > 16) dozens = 16;
           var delivery = isDelivery();
           var total = dozens * PRICE_PER_DOZEN + (delivery ? DELIVERY_FEE : 0);
           var flavor = selectedFlavor();
-          var email = emailEl.value;
+          var email = emailEl.value.replace(/^\s+|\s+$/g, "");
 
           var subjectParts = ["Cookie dozens inquiry"];
           var occasion = sanitize(occasionValue.value);
@@ -1051,7 +1108,7 @@
           payload["Delivery address"] = addressEl.value;
           payload["Dropoff instructions"] = dropoffEl.value;
           payload["Need-by time"] = needByEl.value;
-          payload["Name"] = nameEl.value;
+          payload["Name"] = nameEl.value.replace(/^\s+|\s+$/g, "");
           payload["Email"] = email;
           payload["Phone"] = phoneEl.value;
           payload["Business name"] = businessEl.value;
